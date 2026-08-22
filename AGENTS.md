@@ -53,15 +53,15 @@ Always-on, context-gated tools: `rag`, `read_source`, `read_memory`,
 
 Multi-stage pipelines that own the turn:
 
-| Capability       | Stages                                                                                                                |
-| ---------------- | --------------------------------------------------------------------------------------------------------------------- |
-| `chat`           | thinking → acting → observing → responding (agentic loop, default)                                                    |
-| `auto`           | analyzing → delegating → synthesizing (routes to another capability)                                                  |
-| `deep_solve`     | planning → reasoning → writing                                                                                        |
-| `deep_question`  | ideation → generation                                                                                                 |
-| `deep_research`  | rephrasing → decomposing → researching → reporting                                                                    |
-| `visualize`      | analyzing → generating → reviewing (SVG / Chart.js / Mermaid / HTML; or routes to Manim sub-stages via `render_type`) |
-| `math_animator`  | concept_analysis → concept_design → code_generation → code_retry → summary → render_output                           |
+| Capability       | Stages                                                                                                                       |
+| ---------------- | ---------------------------------------------------------------------------------------------------------------------------- |
+| `chat`           | thinking -> acting -> observing -> responding (agentic loop, default)                                                        |
+| `auto`           | analyzing -> delegating -> synthesizing (routes to another capability)                                                       |
+| `deep_solve`     | planning -> reasoning -> writing                                                                                             |
+| `deep_question`  | ideation -> generation                                                                                                       |
+| `deep_research`  | rephrasing -> decomposing -> researching -> reporting                                                                        |
+| `visualize`      | analyzing -> generating -> reviewing (SVG / Chart.js / Mermaid / HTML; or routes to Manim sub-stages via render_type)      |
+| `math_animator`  | concept_analysis -> concept_design -> code_generation -> code_retry -> summary -> render_output                              |
 
 All capabilities converge on `emit_capability_result()` in
 `deeptutor/capabilities/_shared.py` so every turn emits the same envelope
@@ -101,9 +101,9 @@ deeptutor serve --port 8001
 | `deeptutor/runtime/bootstrap/builtin_capabilities.py` | Built-in capability class paths               |
 | `deeptutor/services/config/runtime_settings.py`       | JSON settings + process-env overrides         |
 | `deeptutor/core/stream.py`, `stream_bus.py`           | StreamEvent protocol + async fan-out          |
-| `deeptutor/core/tool_protocol.py`                     | `BaseTool` + `ToolDefinition`                  |
+| `deeptutor/core/tool_protocol.py`                     | `BaseTool` + `ToolDefinition`                 |
 | `deeptutor/core/capability_protocol.py`               | `BaseCapability` + `CapabilityManifest`       |
-| `deeptutor/core/context.py`                           | `UnifiedContext` dataclass                     |
+| `deeptutor/core/context.py`                           | `UnifiedContext` dataclass                    |
 | `deeptutor/tools/builtin/__init__.py`                 | All built-in tool wrappers                    |
 | `deeptutor/capabilities/`                             | Built-in capability implementations           |
 | `deeptutor_cli/main.py`                               | Typer CLI entry point                         |
@@ -124,4 +124,3 @@ pip install -e .           — Source install for development
 .[dev]            — Full app + test/lint tools
 .[all]            — Everything above
 ```
-
