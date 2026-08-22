@@ -1,0 +1,8 @@
+{
+  "project_dir": "C:\\Users\\teefi\\DeepTutor\\web",
+  "framework": "nextjs",
+  "build_command": "npm run build",
+  "publish_dir": ".next",
+  "has_tests": false,
+  "has_netlify_config": true
+}
