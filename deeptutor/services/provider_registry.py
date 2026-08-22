@@ -167,6 +167,27 @@ PROVIDERS: tuple[ProviderSpec, ...] = (
         default_api_base="https://api.siliconflow.cn/v1",
     ),
     ProviderSpec(
+        name="modelscope",
+        keywords=("modelscope", "ms"),
+        env_key="MODELSCOPE_API_KEY",
+        display_name="ModelScope (魔搭)",
+        backend="openai_compat",
+        is_gateway=True,
+        detect_by_base_keyword="modelscope",
+        default_api_base="https://api-inference.modelscope.cn/v1",
+    ),
+    ProviderSpec(
+        name="huggingface",
+        keywords=("huggingface", "hf"),
+        env_key="HF_TOKEN",
+        display_name="HuggingFace Hub",
+        backend="openai_compat",
+        is_gateway=True,
+        detect_by_base_keyword="huggingface",
+        default_api_base="https://api-inference.huggingface.co/v1",
+    ),
+
+    ProviderSpec(
         name="volcengine",
         keywords=("volcengine", "volces", "ark"),
         env_key="OPENAI_API_KEY",

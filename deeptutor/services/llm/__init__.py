@@ -94,6 +94,7 @@ from .factory import (
     stream,
 )
 from .multimodal import MultimodalResult, prepare_multimodal_messages
+from .omni_router import FREE_OPEN_SOURCE_MODELS, FreeModelSpec, OmniOpenSourceRouter, get_omni_router
 from .utils import (
     build_auth_headers,
     build_chat_url,
@@ -119,6 +120,11 @@ __all__ = [
     "CircuitState",
     "ProviderCircuitBreaker",
     "get_circuit_breaker",
+    # Omni Router
+    "FREE_OPEN_SOURCE_MODELS",
+    "FreeModelSpec",
+    "OmniOpenSourceRouter",
+    "get_omni_router",
     # Capabilities
     "PROVIDER_CAPABILITIES",
     "MODEL_OVERRIDES",
@@ -165,6 +171,7 @@ __all__ = [
     "clean_thinking_tags",
     "extract_response_content",
 ]
+
 
 
 
