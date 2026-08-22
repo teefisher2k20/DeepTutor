@@ -59,9 +59,11 @@ def build_openai_client(config: LLMClientConfig) -> Any:
         )
         return _AnthropicOpenAIAdapter(provider)
 
-    http_client = None
-    if load_system_settings()["disable_ssl_verify"]:
-        http_client = httpx.AsyncClient(verify=False)  # nosec B501
+    disable_ssl = bool(load_system_settings().get("disable_ssl_verify", False))
+    http_client = httpx.AsyncClient(
+        verify=not disable_ssl,
+        timeout=httpx.Timeout(600.0, connect=60.0, read=600.0, write=60.0),
+    )
     if config.binding == "azure_openai" or (config.binding == "openai" and config.api_version):
         return AsyncAzureOpenAI(
             api_key=config.api_key or "sk-no-key-required",
