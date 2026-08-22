@@ -1234,7 +1234,27 @@ class AgenticChatPipeline:
             tool_list=tool_list or self._fallback_empty_tool_list(),
             kb_note=self._kb_system_note(context),
         )
+
+        cognitive_level = (
+            (isinstance(context.config_overrides, dict) and context.config_overrides.get("cognitive_level"))
+            or (isinstance(context.metadata, dict) and context.metadata.get("cognitive_level"))
+        )
+        if cognitive_level:
+            level_str = str(cognitive_level).lower()
+            if level_str in ("child", "5yo", "beginner"):
+                directive = "\n\n# Cognitive Level: Explain like I'm 5 years old. Use simple everyday analogies, friendly tone, no complex jargon."
+            elif level_str in ("high_school", "intermediate"):
+                directive = "\n\n# Cognitive Level: High School student. Focus on intuitive conceptual understanding and clear step-by-step guidance."
+            elif level_str in ("undergrad", "university"):
+                directive = "\n\n# Cognitive Level: Undergraduate university level. Balance formal mathematical rigor with intuitive explanations."
+            elif level_str in ("phd", "expert", "advanced"):
+                directive = "\n\n# Cognitive Level: PhD Researcher / Expert level. Maximum technical and mathematical rigor, formal proofs, and precise domain terminology."
+            else:
+                directive = f"\n\n# Cognitive Level target: {cognitive_level}"
+            system += directive
+
         return append_language_directive(system, self.language)
+
 
     def _append_reasoner_protocol_note(self, system_prompt: str) -> str:
         """Append a note for reasoning models that support native tool calling.

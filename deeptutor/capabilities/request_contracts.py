@@ -81,6 +81,15 @@ class AutoRequestConfig(BaseModel):
     max_same_capability_calls: int = Field(default=2, ge=1, le=4)
 
 
+class StudyGroupRequestConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    personas: list[str] = Field(
+        default_factory=lambda: ["intuitive_explainer", "formal_mathematician", "skeptic"]
+    )
+    rounds: int = Field(default=1, ge=1, le=3)
+
+
 def _clean_public_config(raw_config: dict[str, Any] | None) -> dict[str, Any]:
     if raw_config is None:
         return {}
@@ -135,6 +144,13 @@ def validate_auto_request_config(
     raw_config: dict[str, Any] | None,
 ) -> AutoRequestConfig:
     return _validate_model(AutoRequestConfig, raw_config, label="auto")
+
+
+def validate_study_group_request_config(
+    raw_config: dict[str, Any] | None,
+) -> StudyGroupRequestConfig:
+    return _validate_model(StudyGroupRequestConfig, raw_config, label="study_group")
+
 
 
 def build_request_schema(model_type: type[BaseModel]) -> dict[str, Any]:

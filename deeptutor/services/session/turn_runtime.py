@@ -876,6 +876,32 @@ class TurnRuntimeManager:
         await queue.put(payload)
         return True
 
+    async def inject_steering_constraint(self, turn_id: str, constraint: str) -> bool:
+        """Inject a live mid-flight steering constraint into an active turn."""
+        execution = self._executions.get(turn_id)
+        if execution is None or execution.context is None:
+            return False
+
+        if not isinstance(execution.context.config_overrides, dict):
+            execution.context.config_overrides = {}
+
+        existing = execution.context.config_overrides.get("steering_constraints", [])
+        if not isinstance(existing, list):
+            existing = []
+        existing.append(constraint)
+        execution.context.config_overrides["steering_constraints"] = existing
+
+        bus = execution.stream_bus
+        if bus is not None:
+            await bus.progress(
+                f"Live constraint injected: {constraint}",
+                source="unified_ws",
+                stage="delegating",
+                metadata={"trace_kind": "steering_constraint_injected", "constraint": constraint},
+            )
+        return True
+
+
     async def subscribe_turn(
         self,
         turn_id: str,

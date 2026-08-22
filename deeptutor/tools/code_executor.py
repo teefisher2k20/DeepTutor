@@ -275,6 +275,42 @@ OPERATION_LOGGER = OperationLogger()
 EXECUTION_ENV = CodeExecutionEnvironment()
 
 
+def _attempt_self_healing_install(stderr: str) -> str | None:
+    """Detect missing module from stderr and attempt to install/resolve it."""
+    import re
+    match = re.search(r"No module named ['\"]([^'\"]+)['\"]", stderr)
+    if not match:
+        return None
+    missing_mod = match.group(1).split(".")[0]
+    safe_heal_packages = {
+        "sympy",
+        "scipy",
+        "matplotlib",
+        "pandas",
+        "seaborn",
+        "numpy",
+        "statsmodels",
+        "mpmath",
+        "networkx",
+        "sklearn",
+        "scikit-learn",
+    }
+    if missing_mod in safe_heal_packages:
+        pkg = "scikit-learn" if missing_mod == "sklearn" else missing_mod
+        logger.info(f"Self-healing: attempting auto-install for missing dependency '{pkg}'")
+        try:
+            subprocess.run(
+                [sys.executable, "-m", "pip", "install", pkg],
+                check=True,
+                capture_output=True,
+                timeout=30,
+            )
+            return pkg
+        except Exception as exc:
+            logger.warning(f"Self-healing auto-install of {pkg} failed: {exc}")
+    return None
+
+
 async def run_code(
     language: str,
     code: str,
@@ -332,7 +368,16 @@ async def run_code(
             return EXECUTION_ENV.run_python(code, timeout, execution_dir)
 
         stdout, stderr, exit_code, elapsed_ms = await loop.run_in_executor(None, _execute)
-        status = "success"
+        
+        # Self-healing dependency check on missing module error
+        if exit_code != 0 and stderr and "No module named" in stderr:
+            healed_pkg = _attempt_self_healing_install(stderr)
+            if healed_pkg:
+                logger.info(f"Self-healing retry after installing '{healed_pkg}'...")
+                stdout, stderr, exit_code, elapsed_ms = await loop.run_in_executor(None, _execute)
+
+        status = "success" if exit_code == 0 else "error"
+
 
     except subprocess.TimeoutExpired:
         elapsed_ms = timeout * 1000

@@ -640,6 +640,18 @@ class AutoPipeline:
         enabled_tools_override = _coerce_str_list(call.args.get("enabled_tools"))
         kbs_override = _coerce_str_list(call.args.get("knowledge_bases"))
 
+        # Emit dynamic progressive upgrading event so the UI mounts sub-stage card inline
+        await stream.progress(
+            f"Progressively mounting {cap_name} card inline...",
+            source="auto",
+            stage="delegating",
+            metadata={
+                "trace_kind": "inline_card_upgrade",
+                "upgrade_capability": cap_name,
+                "call_id": call.id,
+            },
+        )
+
         result = await delegate_with_retry(
             cap_name=cap_name,
             config=validated_config,
@@ -649,6 +661,7 @@ class AutoPipeline:
             enabled_tools=enabled_tools_override,
             knowledge_bases=kbs_override,
         )
+
         state.delegations.append(result)
         # Count BOTH successes and failures toward the same-cap quota.
         # Otherwise a buggy capability can be retried indefinitely by the

@@ -490,6 +490,39 @@ def strip_provider_prefix(model: str, spec: ProviderSpec | None) -> str:
     return model
 
 
+def get_fallback_chain(primary_provider_name: str | None = None) -> list[ProviderSpec]:
+    """
+    Construct a prioritized list of fallback providers based on available environment variables
+    and local server configurations. Excludes primary_provider_name.
+    """
+    import os
+
+    primary_canonical = canonical_provider_name(primary_provider_name)
+    chain: list[ProviderSpec] = []
+    seen: set[str] = set()
+
+    if primary_canonical:
+        seen.add(primary_canonical)
+
+    # 1. Cloud providers with active environment keys
+    for spec in PROVIDERS:
+        if spec.name in seen or spec.is_local or spec.is_direct:
+            continue
+        if spec.env_key and os.environ.get(spec.env_key):
+            chain.append(spec)
+            seen.add(spec.name)
+
+    # 2. Local providers (ollama, vllm, lm_studio)
+    for spec in PROVIDERS:
+        if spec.name in seen:
+            continue
+        if spec.is_local:
+            chain.append(spec)
+            seen.add(spec.name)
+
+    return chain
+
+
 __all__ = [
     "ProviderSpec",
     "PROVIDERS",
@@ -500,4 +533,6 @@ __all__ = [
     "find_by_model",
     "find_gateway",
     "strip_provider_prefix",
+    "get_fallback_chain",
 ]
+

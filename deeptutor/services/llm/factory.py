@@ -15,14 +15,52 @@ from deeptutor.services.provider_registry import (
     find_by_model,
     find_by_name,
     find_gateway,
+    get_fallback_chain,
 )
 
 from .capabilities import supports_response_format, supports_vision
+from .circuit_breaker import get_circuit_breaker
 from .config import LLMConfig, get_llm_config
 from .error_mapping import map_error
 from .multimodal import prepare_multimodal_messages
 from .provider_factory import get_runtime_provider
 from .utils import is_local_llm_server
+
+
+def _build_fallback_config(fallback_spec: Any, base_config: LLMConfig) -> LLMConfig:
+    import os
+
+    api_key = base_config.api_key
+    base_url = base_config.base_url
+
+    if fallback_spec.env_key:
+        env_val = os.environ.get(fallback_spec.env_key)
+        if env_val:
+            api_key = env_val
+    if fallback_spec.default_api_base and not fallback_spec.is_local:
+        base_url = fallback_spec.default_api_base
+    elif fallback_spec.is_local:
+        base_url = fallback_spec.default_api_base or "http://localhost:11434/v1"
+        api_key = "sk-local-key"
+
+    fallback_model = base_config.model
+    if fallback_spec.name == "ollama":
+        fallback_model = "llama3"
+    elif fallback_spec.name == "vllm":
+        fallback_model = "hosted-vllm"
+
+    return base_config.model_copy(
+        update={
+            "model": fallback_model,
+            "api_key": api_key,
+            "base_url": base_url,
+            "effective_url": base_url,
+            "binding": fallback_spec.name,
+            "provider_name": fallback_spec.name,
+            "provider_mode": fallback_spec.mode,
+        }
+    )
+
 
 DEFAULT_MAX_RETRIES = settings.retry.max_retries
 DEFAULT_RETRY_DELAY = settings.retry.base_delay
@@ -354,7 +392,7 @@ async def complete(
     image_mime_type = kwargs.pop("image_mime_type", "image/png")
     image_filename = kwargs.pop("image_filename", "image.png")
 
-    config, provider_spec = _resolve_call_config(
+    primary_config, provider_spec = _resolve_call_config(
         model=model,
         api_key=api_key,
         base_url=base_url,
@@ -363,39 +401,63 @@ async def complete(
         extra_headers=caller_extra_headers,
         reasoning_effort=reasoning_effort,
     )
-    provider = get_runtime_provider(config)
-    capability_binding = _capability_binding(config, provider_spec)
+
+    circuit_breaker = get_circuit_breaker()
     request_messages = _build_messages(prompt, system_prompt, messages)
-    request_messages = _apply_inline_image_data(
-        request_messages,
-        binding=capability_binding,
-        model=config.model,
-        image_data=image_data,
-        image_mime_type=str(image_mime_type or "image/png"),
-        image_filename=str(image_filename or "image.png"),
-    )
     retry_delays = _build_retry_delays(max_retries, retry_delay, exponential_backoff)
-    extra_kwargs = _sanitize_call_kwargs(
-        binding=capability_binding, model=config.model, kwargs=kwargs
-    )
 
-    try:
-        response = await provider.chat_with_retry(
-            messages=request_messages,
-            model=config.model,
-            reasoning_effort=config.reasoning_effort,
-            retry_delays=retry_delays,
-            allow_image_fallback=not supports_vision(capability_binding, config.model),
-            **extra_kwargs,
-        )
-    except Exception as exc:
-        raise map_error(exc, provider=config.provider_name) from exc
+    configs_to_try: list[LLMConfig] = []
+    if circuit_breaker.should_attempt(primary_config.provider_name):
+        configs_to_try.append(primary_config)
 
-    if response.finish_reason == "error":
-        raise map_error(
-            RuntimeError(response.content or "LLM request failed"), provider=config.provider_name
+    for fallback_spec in get_fallback_chain(primary_config.provider_name):
+        if circuit_breaker.should_attempt(fallback_spec.name):
+            configs_to_try.append(_build_fallback_config(fallback_spec, primary_config))
+
+    if not configs_to_try:
+        configs_to_try.append(primary_config)
+
+    last_error: Exception | None = None
+
+    for current_config in configs_to_try:
+        provider = get_runtime_provider(current_config)
+        capability_binding = _capability_binding(current_config, provider_spec)
+        processed_messages = _apply_inline_image_data(
+            request_messages,
+            binding=capability_binding,
+            model=current_config.model,
+            image_data=image_data,
+            image_mime_type=str(image_mime_type or "image/png"),
+            image_filename=str(image_filename or "image.png"),
         )
-    return response.content or ""
+        extra_kwargs = _sanitize_call_kwargs(
+            binding=capability_binding, model=current_config.model, kwargs=kwargs
+        )
+
+        try:
+            response = await provider.chat_with_retry(
+                messages=processed_messages,
+                model=current_config.model,
+                reasoning_effort=current_config.reasoning_effort,
+                retry_delays=retry_delays,
+                allow_image_fallback=not supports_vision(capability_binding, current_config.model),
+                **extra_kwargs,
+            )
+            if response.finish_reason == "error":
+                raise RuntimeError(response.content or "LLM request failed")
+
+            circuit_breaker.record_success(current_config.provider_name)
+            return response.content or ""
+        except Exception as exc:
+            mapped_exc = map_error(exc, provider=current_config.provider_name)
+            circuit_breaker.record_failure(current_config.provider_name, mapped_exc)
+            last_error = mapped_exc
+            continue
+
+    if last_error:
+        raise last_error
+    raise RuntimeError("All LLM providers failed")
+
 
 
 async def stream(
@@ -424,7 +486,7 @@ async def stream(
         kwargs.pop("stream_coalesce_seconds", DEFAULT_STREAM_COALESCE_SECONDS)
     )
 
-    config, provider_spec = _resolve_call_config(
+    primary_config, provider_spec = _resolve_call_config(
         model=model,
         api_key=api_key,
         base_url=base_url,
@@ -433,21 +495,21 @@ async def stream(
         extra_headers=caller_extra_headers,
         reasoning_effort=reasoning_effort,
     )
-    provider = get_runtime_provider(config)
-    capability_binding = _capability_binding(config, provider_spec)
+
+    circuit_breaker = get_circuit_breaker()
     request_messages = _build_messages(prompt, system_prompt, messages)
-    request_messages = _apply_inline_image_data(
-        request_messages,
-        binding=capability_binding,
-        model=config.model,
-        image_data=image_data,
-        image_mime_type=str(image_mime_type or "image/png"),
-        image_filename=str(image_filename or "image.png"),
-    )
     retry_delays = _build_retry_delays(max_retries, retry_delay, exponential_backoff)
-    extra_kwargs = _sanitize_call_kwargs(
-        binding=capability_binding, model=config.model, kwargs=kwargs
-    )
+
+    configs_to_try: list[LLMConfig] = []
+    if circuit_breaker.should_attempt(primary_config.provider_name):
+        configs_to_try.append(primary_config)
+
+    for fallback_spec in get_fallback_chain(primary_config.provider_name):
+        if circuit_breaker.should_attempt(fallback_spec.name):
+            configs_to_try.append(_build_fallback_config(fallback_spec, primary_config))
+
+    if not configs_to_try:
+        configs_to_try.append(primary_config)
 
     queue: asyncio.Queue[str | BaseException | None] = asyncio.Queue()
     saw_output = False
@@ -477,40 +539,73 @@ async def stream(
 
     async def _runner() -> None:
         nonlocal in_think_block
+        last_error: Exception | None = None
+
         try:
-            response = await provider.chat_stream_with_retry(
-                messages=request_messages,
-                model=config.model,
-                reasoning_effort=config.reasoning_effort,
-                on_content_delta=_on_content_delta,
-                on_reasoning_delta=_on_reasoning_delta,
-                retry_delays=retry_delays,
-                allow_image_fallback=not supports_vision(capability_binding, config.model),
-                **extra_kwargs,
-            )
-            if in_think_block:
-                in_think_block = False
-                await queue.put("</think>")
-            # Some providers synthesize a final response only after the stream.
-            # Do not replay reasoning_content as user-visible answer text.
-            if (
-                not saw_content
-                and response.content
-                and response.content != response.reasoning_content
-            ):
-                saw_output = True
-                await queue.put(response.content)
-            if response.finish_reason == "error" and not saw_output:
-                await queue.put(
-                    map_error(
-                        RuntimeError(response.content or "LLM request failed"),
-                        provider=config.provider_name,
-                    )
+            for current_config in configs_to_try:
+                current_provider = get_runtime_provider(current_config)
+                current_binding = _capability_binding(current_config, provider_spec)
+                processed_messages = _apply_inline_image_data(
+                    request_messages,
+                    binding=current_binding,
+                    model=current_config.model,
+                    image_data=image_data,
+                    image_mime_type=str(image_mime_type or "image/png"),
+                    image_filename=str(image_filename or "image.png"),
                 )
-        except Exception as exc:
-            await queue.put(map_error(exc, provider=config.provider_name))
+                current_kwargs = _sanitize_call_kwargs(
+                    binding=current_binding, model=current_config.model, kwargs=kwargs
+                )
+
+                try:
+                    response = await current_provider.chat_stream_with_retry(
+                        messages=processed_messages,
+                        model=current_config.model,
+                        reasoning_effort=current_config.reasoning_effort,
+                        on_content_delta=_on_content_delta,
+                        on_reasoning_delta=_on_reasoning_delta,
+                        retry_delays=retry_delays,
+                        allow_image_fallback=not supports_vision(current_binding, current_config.model),
+                        **current_kwargs,
+                    )
+                    if in_think_block:
+                        in_think_block = False
+                        await queue.put("</think>")
+                    if (
+                        not saw_content
+                        and response.content
+                        and response.content != response.reasoning_content
+                    ):
+                        saw_output = True
+                        await queue.put(response.content)
+                    if response.finish_reason == "error" and not saw_output:
+                        err = map_error(
+                            RuntimeError(response.content or "LLM request failed"),
+                            provider=current_config.provider_name,
+                        )
+                        circuit_breaker.record_failure(current_config.provider_name, err)
+                        last_error = err
+                        continue
+
+                    circuit_breaker.record_success(current_config.provider_name)
+                    return
+                except Exception as exc:
+                    err = map_error(exc, provider=current_config.provider_name)
+                    circuit_breaker.record_failure(current_config.provider_name, err)
+                    last_error = err
+                    if saw_output:
+                        await queue.put(err)
+                        return
+                    continue
+
+            if last_error and not saw_output:
+                await queue.put(last_error)
+            elif not saw_output:
+                await queue.put(RuntimeError("All LLM providers failed"))
         finally:
             await queue.put(None)
+
+
 
     task = asyncio.create_task(_runner())
     try:

@@ -215,6 +215,34 @@ async def unified_websocket(ws: WebSocket) -> None:
                     )
                 continue
 
+            if msg_type == "inject_steering_constraint":
+                turn_id = str(msg.get("turn_id") or "").strip()
+                constraint = str(msg.get("constraint") or "").strip()
+                if not turn_id or not constraint:
+                    await safe_send({"type": "error", "content": "Missing turn_id or constraint."})
+                    continue
+                from deeptutor.services.session import get_turn_runtime_manager
+
+                runtime = get_turn_runtime_manager()
+                accepted = await runtime.inject_steering_constraint(turn_id, constraint)
+                if not accepted:
+                    await safe_send(
+                        {
+                            "type": "error",
+                            "content": f"Turn {turn_id} is not actively running for steering injection.",
+                        }
+                    )
+                else:
+                    await safe_send(
+                        {
+                            "type": "steering_constraint_accepted",
+                            "turn_id": turn_id,
+                            "constraint": constraint,
+                        }
+                    )
+                continue
+
+
             if msg_type == "regenerate":
                 session_id = str(msg.get("session_id") or "").strip()
                 if not session_id:

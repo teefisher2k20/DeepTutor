@@ -12,15 +12,18 @@ The v1 two-file `MemoryService` is gone. All callers go through
 :func:`get_memory_store` and the :class:`MemoryStore` facade.
 """
 
+from .calibration import ConceptRetentionState, MemoryCalibrationEngine
 from .ids import is_entry_id, is_trace_id, new_entry_id, new_trace_id
 from .paths import L3_SLOTS, SURFACES, L3Slot, Surface
 from .store import DocOverview, MemoryStore, get_memory_store, migrate_v1_if_needed
 from .trace import TraceEvent
 
 __all__ = [
+    "ConceptRetentionState",
     "DocOverview",
     "L3_SLOTS",
     "L3Slot",
+    "MemoryCalibrationEngine",
     "MemoryStore",
     "SURFACES",
     "Surface",
@@ -32,3 +35,4 @@ __all__ = [
     "new_entry_id",
     "new_trace_id",
 ]
+

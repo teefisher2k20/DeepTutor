@@ -63,6 +63,7 @@ from .capabilities import (
     system_in_messages,
 )
 from .client import LLMClient, get_llm_client, reset_llm_client
+from .circuit_breaker import CircuitState, ProviderCircuitBreaker, get_circuit_breaker
 from .config import (
     LLMConfig,
     clear_llm_config_cache,
@@ -114,6 +115,10 @@ __all__ = [
     "reload_config",
     "uses_max_completion_tokens",
     "get_token_limit_kwargs",
+    # Circuit Breaker
+    "CircuitState",
+    "ProviderCircuitBreaker",
+    "get_circuit_breaker",
     # Capabilities
     "PROVIDER_CAPABILITIES",
     "MODEL_OVERRIDES",
@@ -160,6 +165,7 @@ __all__ = [
     "clean_thinking_tags",
     "extract_response_content",
 ]
+
 
 
 def __getattr__(name: str):
