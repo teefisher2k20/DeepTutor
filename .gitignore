@@ -74,8 +74,14 @@ node_modules/
 # Next.js build output
 .next/
 web/.next/
+.netlify/
+web/.netlify/
 out/
 web/out/
+inspection*.json
+build_results.json
+deploy_results.json
+verify_results.json
 
 # Auto-generated env.local (created by start_web.py / start_tour.py)
 web/.env.local
@@ -286,3 +292,6 @@ celerybeat.pid
 *.wav
 *.ogg
 !demo/*.mp4
+
+# Local Netlify folder
+.netlify

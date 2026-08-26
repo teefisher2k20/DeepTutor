@@ -1,3 +1,0 @@
-# Netlify SPA & API proxy routing rules
-/api/*  :splat  200
-/*      /index.html  200
